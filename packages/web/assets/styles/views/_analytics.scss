@@ -354,4 +354,29 @@
       text-align: center;
     }
   }
+
+  .salary-nav {
+    flex-wrap: wrap;
+  }
+}
+
+// ── Salary period navigation ──────────────────────────────────────────────
+
+.salary-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+
+  &__label {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  &__saved {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
 }
