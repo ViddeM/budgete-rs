@@ -186,3 +186,28 @@ impl std::fmt::Display for ImportSource {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Budget / salary period
+// ---------------------------------------------------------------------------
+
+/// The unit a budget period's length is counted in.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PeriodUnit {
+    Day,
+    Month,
+}
+
+/// A household's configurable budget / salary period: a recurring window used to
+/// frame analytics (e.g. the 25th of each month to the day before the next 25th).
+///
+/// `anchor` is a reference start date. For `Month` units its day-of-month is the
+/// start day and its month sets the phase for multi-month cycles; for `Day` units
+/// it is the tiling origin. `respect_red_days` only affects `Month` cycles.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BudgetPeriodConfig {
+    pub unit: PeriodUnit,
+    pub count: i32,
+    pub anchor: NaiveDate,
+    pub respect_red_days: bool,
+}

@@ -6,6 +6,9 @@
 
 pub mod models;
 
+/// Pure budget/salary-period date math (no DB; compiles for client and server).
+pub mod period;
+
 #[cfg(feature = "server")]
 pub mod config;
 
