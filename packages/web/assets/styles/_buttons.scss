@@ -151,6 +151,12 @@ button:active:not(:disabled) {
   transform: translateY(1px);
 }
 
+// Disabled — dim and block interaction (no global rule existed before)
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 // ── Mobile touch targets (≤ 640 px) ──────────────────────────────────────
 // Minimum 44 px tap area on solid/ghost buttons; slightly relaxed for small
 // utility buttons so they don't blow up the layout.

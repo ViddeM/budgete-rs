@@ -450,6 +450,9 @@ pub fn Analytics() -> Element {
                     span { class: "salary-nav__label", "{range_label}" }
                     button {
                         class: "btn-ghost btn-ghost--sm",
+                        // The period at offset 0 contains today; any later period
+                        // hasn't started yet, so don't allow navigating into the future.
+                        disabled: period_offset() >= 0,
                         onclick: move |_| period_offset.set(period_offset() + 1),
                         "Next ›"
                     }
