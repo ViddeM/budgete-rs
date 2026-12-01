@@ -37,7 +37,10 @@
   }
 
   &:hover:not(&--active) {
-    background: var(--surface-hover, #f3f4f6);
+    // Theme-aware token: #f3f4f6 in light mode (unchanged), dark in dark mode.
+    // (The old `var(--surface-hover, #f3f4f6)` fell back to near-white and
+    // washed the pill out on hover in dark mode.)
+    background: var(--bg-row-alt);
   }
 }
 

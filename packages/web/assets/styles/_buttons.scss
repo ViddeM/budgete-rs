@@ -129,6 +129,15 @@ button:hover:not(:disabled):not(.btn-ghost):not(.btn-danger):not(.btn-text) {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
 }
 
+// In dark mode a 1.55× brighten washes already-light buttons out to near-white.
+// Use a gentler lift so the hover stays visible without blowing out.
+[data-theme="dark"] button:hover:not(:disabled):not(.btn-ghost):not(.btn-danger):not(.btn-text),
+[data-theme="dark"] .btn-ghost:hover:not(:disabled),
+[data-theme="dark"] .btn-toggle:hover:not(:disabled),
+[data-theme="dark"] .btn-undo:hover:not(:disabled) {
+  filter: brightness(1.2);
+}
+
 // Danger — red fill
 .btn-danger:hover:not(:disabled) {
   background-color: #fef2f2 !important;
