@@ -37,7 +37,10 @@
   }
 
   &:hover:not(&--active) {
-    background: var(--surface-hover, #f3f4f6);
+    // Theme-aware token: #f3f4f6 in light mode (unchanged), dark in dark mode.
+    // (The old `var(--surface-hover, #f3f4f6)` fell back to near-white and
+    // washed the pill out on hover in dark mode.)
+    background: var(--bg-row-alt);
   }
 }
 
@@ -353,5 +356,30 @@
       flex: 1;
       text-align: center;
     }
+  }
+
+  .salary-nav {
+    flex-wrap: wrap;
+  }
+}
+
+// ── Salary period navigation ──────────────────────────────────────────────
+
+.salary-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+
+  &__label {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  &__saved {
+    font-size: 0.8rem;
+    color: var(--text-muted);
   }
 }

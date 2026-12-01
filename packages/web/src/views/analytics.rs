@@ -1,6 +1,9 @@
 use api::{
-    get_spending_by_category, get_spending_over_time, get_transactions, list_groups,
-    models::{Group, TransactionFilter},
+    get_budget_period, get_spending_by_category, get_spending_over_time, get_transactions,
+    list_groups,
+    models::{BudgetPeriodConfig, Group, PeriodUnit, TransactionFilter},
+    period::period_containing,
+    set_budget_period,
 };
 use chrono::{Datelike, Local, NaiveDate};
 use dioxus::prelude::*;
@@ -27,6 +30,36 @@ fn net_class(value: Decimal) -> &'static str {
 enum FilterMode {
     Month,
     Custom,
+    Salary,
+}
+
+/// Default budget period when the household has none stored: a monthly cycle
+/// starting on the 25th, shifted off Swedish red days.
+fn default_period(today: NaiveDate) -> BudgetPeriodConfig {
+    BudgetPeriodConfig {
+        unit: PeriodUnit::Month,
+        count: 1,
+        anchor: month_anchor(today.year(), today.month(), 25),
+        respect_red_days: true,
+    }
+}
+
+/// A valid `NaiveDate` for `day` in the given year/month, clamped down to the
+/// month's last day when `day` overflows it.
+fn month_anchor(year: i32, month: u32, day: u32) -> NaiveDate {
+    (1..=day)
+        .rev()
+        .find_map(|d| NaiveDate::from_ymd_opt(year, month, d))
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(year, month, 1).unwrap())
+}
+
+/// Encodes a config's unit+count as the `<select>` option value, e.g. `month:3`.
+fn duration_value(cfg: &BudgetPeriodConfig) -> String {
+    let unit = match cfg.unit {
+        PeriodUnit::Day => "day",
+        PeriodUnit::Month => "month",
+    };
+    format!("{unit}:{}", cfg.count)
 }
 
 // ---------------------------------------------------------------------------
@@ -53,6 +86,17 @@ pub fn Analytics() -> Element {
     let mut show_transactions = use_signal(|| false);
     let mut expanded_cats: Signal<HashSet<Uuid>> = use_signal(HashSet::new);
 
+    // Salary / budget-period mode: load the stored config (or seed a default),
+    // hold it as an editable draft, and track which period is in view.
+    let saved_period = use_server_future(get_budget_period)?;
+    let initial_cfg = saved_period()
+        .and_then(|r| r.ok())
+        .flatten()
+        .unwrap_or_else(|| default_period(today));
+    let mut period_cfg = use_signal(|| initial_cfg);
+    let mut period_offset = use_signal(|| 0i32);
+    let mut save_msg: Signal<Option<String>> = use_signal(|| None);
+
     let groups_res = use_resource(list_groups);
     let groups: Vec<Group> = groups_res().and_then(|r| r.ok()).unwrap_or_default();
 
@@ -62,6 +106,7 @@ pub fn Analytics() -> Element {
         FilterMode::Custom => {
             NaiveDate::parse_from_str(&custom_from(), "%Y-%m-%d").unwrap_or(default_from)
         }
+        FilterMode::Salary => period_containing(&period_cfg(), today, period_offset()).0,
     });
     let date_to = use_memo(move || match filter_mode() {
         FilterMode::Month => {
@@ -76,6 +121,7 @@ pub fn Analytics() -> Element {
                 .unwrap()
         }
         FilterMode::Custom => NaiveDate::parse_from_str(&custom_to(), "%Y-%m-%d").unwrap_or(today),
+        FilterMode::Salary => period_containing(&period_cfg(), today, period_offset()).1,
     });
 
     let category_spend_res = use_resource(move || {
@@ -122,7 +168,7 @@ pub fn Analytics() -> Element {
     // Human-readable label for the selected range
     let range_label: String = match filter_mode() {
         FilterMode::Month => format!("{} {}", date_from().format("%B"), sel_year()),
-        FilterMode::Custom => format!("{} — {}", date_from(), date_to()),
+        FilterMode::Custom | FilterMode::Salary => format!("{} — {}", date_from(), date_to()),
     };
 
     rsx! {
@@ -152,6 +198,15 @@ pub fn Analytics() -> Element {
                         },
                         onclick: move |_| filter_mode.set(FilterMode::Custom),
                         "Custom range"
+                    }
+                    button {
+                        class: if matches!(filter_mode(), FilterMode::Salary) {
+                            "mode-pill mode-pill--active"
+                        } else {
+                            "mode-pill"
+                        },
+                        onclick: move |_| filter_mode.set(FilterMode::Salary),
+                        "Salary period"
                     }
                 }
 
@@ -226,6 +281,145 @@ pub fn Analytics() -> Element {
                         }
                     }
 
+                    // Salary / budget-period fields
+                    if matches!(filter_mode(), FilterMode::Salary) {
+                        div { class: "form-field",
+                            label { class: "filter-label", "Duration" }
+                            select {
+                                class: "input-std",
+                                value: duration_value(&period_cfg()),
+                                onchange: move |e: Event<FormData>| {
+                                    if let Some((u, c)) = e.value().split_once(':') {
+                                        if let Ok(count) = c.parse::<i32>() {
+                                            period_cfg
+                                                .with_mut(|cfg| {
+                                                    cfg.unit = if u == "day" {
+                                                        PeriodUnit::Day
+                                                    } else {
+                                                        PeriodUnit::Month
+                                                    };
+                                                    cfg.count = count;
+                                                });
+                                            period_offset.set(0);
+                                        }
+                                    }
+                                },
+                                option { value: "day:1", selected: duration_value(&period_cfg()) == "day:1", "1 day" }
+                                option { value: "day:7", selected: duration_value(&period_cfg()) == "day:7", "7 days" }
+                                option { value: "day:14", selected: duration_value(&period_cfg()) == "day:14", "14 days" }
+                                option { value: "month:1", selected: duration_value(&period_cfg()) == "month:1", "1 month" }
+                                option { value: "month:2", selected: duration_value(&period_cfg()) == "month:2", "2 months (bi-monthly)" }
+                                option { value: "month:3", selected: duration_value(&period_cfg()) == "month:3", "3 months (quarterly)" }
+                                option { value: "month:12", selected: duration_value(&period_cfg()) == "month:12", "12 months (yearly)" }
+                            }
+                        }
+
+                        if matches!(period_cfg().unit, PeriodUnit::Month) {
+                            div { class: "form-field",
+                                label { class: "filter-label", "Start day" }
+                                input {
+                                    r#type: "number",
+                                    class: "input-std",
+                                    min: "1",
+                                    max: "31",
+                                    value: "{period_cfg().anchor.day()}",
+                                    oninput: move |e| {
+                                        if let Ok(day) = e.value().parse::<u32>() {
+                                            period_cfg
+                                                .with_mut(|cfg| {
+                                                    cfg.anchor = month_anchor(
+                                                        cfg.anchor.year(),
+                                                        cfg.anchor.month(),
+                                                        day.clamp(1, 31),
+                                                    );
+                                                });
+                                            period_offset.set(0);
+                                        }
+                                    },
+                                }
+                            }
+                            if period_cfg().count > 1 {
+                                div { class: "form-field",
+                                    label { class: "filter-label", "Start month" }
+                                    select {
+                                        class: "input-std",
+                                        value: "{period_cfg().anchor.month()}",
+                                        onchange: move |e: Event<FormData>| {
+                                            if let Ok(m) = e.value().parse::<u32>() {
+                                                period_cfg
+                                                    .with_mut(|cfg| {
+                                                        cfg.anchor = month_anchor(
+                                                            cfg.anchor.year(),
+                                                            m,
+                                                            cfg.anchor.day(),
+                                                        );
+                                                    });
+                                                period_offset.set(0);
+                                            }
+                                        },
+                                        for m in 1u32..=12 {
+                                            option {
+                                                value: "{m}",
+                                                selected: period_cfg().anchor.month() == m,
+                                                {
+                                                    NaiveDate::from_ymd_opt(2000, m, 1)
+                                                        .map(|d| d.format("%B").to_string())
+                                                        .unwrap_or_default()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "form-field",
+                                label { class: "filter-label", "\u{00a0}" }
+                                label { class: "checkbox-row",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: period_cfg().respect_red_days,
+                                        oninput: move |e| {
+                                            period_cfg.with_mut(|cfg| cfg.respect_red_days = e.checked());
+                                            period_offset.set(0);
+                                        },
+                                    }
+                                    span { "Respect red days" }
+                                }
+                            }
+                        } else {
+                            div { class: "form-field",
+                                label { class: "filter-label", "Start date" }
+                                input {
+                                    r#type: "date",
+                                    class: "input-std",
+                                    value: "{period_cfg().anchor}",
+                                    oninput: move |e| {
+                                        if let Ok(d) = NaiveDate::parse_from_str(&e.value(), "%Y-%m-%d") {
+                                            period_cfg.with_mut(|cfg| cfg.anchor = d);
+                                            period_offset.set(0);
+                                        }
+                                    },
+                                }
+                            }
+                        }
+
+                        div { class: "form-field",
+                            label { class: "filter-label", "\u{00a0}" }
+                            button {
+                                class: "btn-primary btn-primary--sm",
+                                onclick: move |_| {
+                                    let cfg = period_cfg();
+                                    spawn(async move {
+                                        match set_budget_period(cfg).await {
+                                            Ok(_) => save_msg.set(Some("Saved".to_string())),
+                                            Err(e) => save_msg.set(Some(format!("Error: {e}"))),
+                                        }
+                                    });
+                                },
+                                "Save period"
+                            }
+                        }
+                    }
+
                     // Project filter — always visible
                     if !groups.is_empty() {
                         div { class: "form-field",
@@ -241,6 +435,34 @@ pub fn Analytics() -> Element {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // --- Salary period navigation ---
+            if matches!(filter_mode(), FilterMode::Salary) {
+                div { class: "salary-nav",
+                    button {
+                        class: "btn-ghost btn-ghost--sm",
+                        onclick: move |_| period_offset.set(period_offset() - 1),
+                        "‹ Prev"
+                    }
+                    span { class: "salary-nav__label", "{range_label}" }
+                    button {
+                        class: "btn-ghost btn-ghost--sm",
+                        // The period at offset 0 contains today; any later period
+                        // hasn't started yet, so don't allow navigating into the future.
+                        disabled: period_offset() >= 0,
+                        onclick: move |_| period_offset.set(period_offset() + 1),
+                        "Next ›"
+                    }
+                    button {
+                        class: "btn-text",
+                        onclick: move |_| period_offset.set(0),
+                        "This period"
+                    }
+                    if let Some(msg) = save_msg() {
+                        span { class: "salary-nav__saved", "{msg}" }
                     }
                 }
             }
@@ -274,9 +496,11 @@ pub fn Analytics() -> Element {
                         "No data for selected range."
                     }
                 },
-                Some(Ok(rows)) if rows.len() == 1 => rsx! {
-                    p { class: "analytics-range-label", "Showing: {range_label}" }
-                },
+                Some(Ok(rows)) if rows.len() == 1 || matches!(filter_mode(), FilterMode::Salary) => {
+                    rsx! {
+                        p { class: "analytics-range-label", "Showing: {range_label}" }
+                    }
+                }
                 Some(Ok(rows)) => rsx! {
                     h2 { class: "view__section-title", "Monthly breakdown" }
                     div {
