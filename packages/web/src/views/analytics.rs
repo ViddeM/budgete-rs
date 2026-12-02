@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use ui::{fmt_amount, tx_amount_color, TransactionList};
 use uuid::Uuid;
 
-use super::helpers::build_groups;
+use super::helpers::{build_groups, spend_net_expense};
 
 // ---------------------------------------------------------------------------
 // Helper: CSS class for a net value (positive = green, negative = red)
@@ -548,17 +548,33 @@ pub fn Analytics() -> Element {
                 },
                 Some(Ok(cats)) => {
                     let cat_groups = build_groups(&cats);
-                    let total: f64 = cat_groups.iter().filter_map(|g| g.total.to_f64()).sum();
+                    // Bar widths are a share of total *net* spending: each
+                    // category's expenses minus any income booked to it. A
+                    // category reimbursed to net-positive contributes nothing.
+                    let total: f64 = cat_groups
+                        .iter()
+                        .filter_map(|g| g.net_expense().to_f64())
+                        .sum();
                     rsx! {
                         div {
                             class: "cat-bars",
+                            // Column headers: expense (debit) and income (credit).
+                            div { class: "cat-bars__head",
+                                span { class: "cat-bars__head-spacer" }
+                                // Empty cell matching the per-row percentage column.
+                                span { class: "cat-bar__pct" }
+                                span { class: "cat-bar__debit", "Spent" }
+                                span { class: "cat-bar__credit", "Received" }
+                                span { class: "cat-bar__net", "Net" }
+                            }
                             for group in cat_groups.iter() {
                                 {
                                     let gid = group.id;
                                     let has_subs = !group.subcategories.is_empty();
-                                    let pct = group.total.to_f64()
+                                    let pct = group.net_expense().to_f64()
                                         .map(|v| if total > 0.0 { v / total * 100.0 } else { 0.0 })
                                         .unwrap_or(0.0);
+                                    let group_net = group.net();
                                     let label_class = if has_subs {
                                         "cat-bar__label-row cat-bar__label-row--clickable"
                                     } else {
@@ -600,7 +616,24 @@ pub fn Analytics() -> Element {
                                                         }
                                                     }
                                                     span { class: "cat-bar__pct", "{pct:.1}%" }
-                                                    span { class: "cat-bar__total", "{fmt_amount(group.total)}" }
+                                                    // Debit (expense) column — always reserved so figures align.
+                                                    span { class: "cat-bar__debit",
+                                                        if group.expenses > Decimal::ZERO {
+                                                            "{fmt_amount(group.expenses)}"
+                                                        }
+                                                    }
+                                                    // Credit (income) column — always reserved so figures align.
+                                                    span { class: "cat-bar__credit",
+                                                        if group.income > Decimal::ZERO {
+                                                            "{fmt_amount(group.income)}"
+                                                        }
+                                                    }
+                                                    // Net column (income − expenses), coloured by sign.
+                                                    span {
+                                                        class: "cat-bar__net",
+                                                        style: "color: {tx_amount_color(group_net)};",
+                                                        "{fmt_amount(group_net)}"
+                                                    }
                                                 }
                                                 div {
                                                     class: "cat-bar__track",
@@ -616,9 +649,10 @@ pub fn Analytics() -> Element {
                                                     class: "cat-bar__subs",
                                                     for sub in group.subcategories.iter() {
                                                         {
-                                                            let sub_pct = sub.total.to_f64()
+                                                            let sub_pct = spend_net_expense(sub).to_f64()
                                                                 .map(|v| if total > 0.0 { v / total * 100.0 } else { 0.0 })
                                                                 .unwrap_or(0.0);
+                                                            let sub_net = sub.income - sub.expenses;
                                                             rsx! {
                                                                 div {
                                                                     key: "{sub.category_id}",
@@ -634,7 +668,21 @@ pub fn Analytics() -> Element {
                                                                             "{sub.category_name}"
                                                                         }
                                                                         span { class: "cat-bar__sub-pct", "{sub_pct:.1}%" }
-                                                                        span { class: "cat-bar__sub-total", "{fmt_amount(sub.total)}" }
+                                                                        span { class: "cat-bar__debit cat-bar__debit--sm",
+                                                                            if sub.expenses > Decimal::ZERO {
+                                                                                "{fmt_amount(sub.expenses)}"
+                                                                            }
+                                                                        }
+                                                                        span { class: "cat-bar__credit cat-bar__credit--sm",
+                                                                            if sub.income > Decimal::ZERO {
+                                                                                "{fmt_amount(sub.income)}"
+                                                                            }
+                                                                        }
+                                                                        span {
+                                                                            class: "cat-bar__net cat-bar__net--sm",
+                                                                            style: "color: {tx_amount_color(sub_net)};",
+                                                                            "{fmt_amount(sub_net)}"
+                                                                        }
                                                                     }
                                                                     div {
                                                                         class: "cat-bar__track cat-bar__track--sm",

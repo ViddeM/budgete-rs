@@ -122,7 +122,7 @@ fn DashboardContent(stats: DashboardStats) -> Element {
                                                 span { class: "{arrow_class}", "▶" }
                                             }
                                         }
-                                        span { class: "cat-tree__total", "{fmt_amount(group.total)}" }
+                                        span { class: "cat-tree__total", "{fmt_amount(group.expenses)}" }
                                     }
 
                                     // Subcategory rows (when expanded)
@@ -141,7 +141,7 @@ fn DashboardContent(stats: DashboardStats) -> Element {
                                                         }
                                                         span { class: "cat-tree__sub-label", "{sub.category_name}" }
                                                     }
-                                                    span { class: "cat-tree__sub-total", "{fmt_amount(sub.total)}" }
+                                                    span { class: "cat-tree__sub-total", "{fmt_amount(sub.expenses)}" }
                                                 }
                                             }
                                         }
