@@ -115,7 +115,8 @@ pub(crate) struct CategorySpendRow {
     pub parent_id: Option<uuid::Uuid>,
     pub parent_name: Option<String>,
     pub parent_color: Option<String>,
-    pub total: rust_decimal::Decimal,
+    pub expenses: rust_decimal::Decimal,
+    pub income: rust_decimal::Decimal,
 }
 
 #[cfg(feature = "server")]

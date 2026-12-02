@@ -141,7 +141,11 @@ FROM (VALUES
   ('2026-12-01', 'Hyra lägenhet',        -12000.00, 'nordea', 'c0000000-0000-0000-0001-000000000006'),
   ('2026-12-01', 'ICA Maxi',               -745.30, 'amex',   'c0000000-0000-0000-0001-000000000001'),
   ('2026-12-01', 'Espresso House',          -60.00, 'amex',   'c0000000-0000-0000-0001-000000000003'),
-  ('2026-12-01', 'Bahnhof Bredband',       -399.00, 'nordea', 'c0000000-0000-0000-0001-000000000008')
+  ('2026-12-01', 'Bahnhof Bredband',       -399.00, 'nordea', 'c0000000-0000-0000-0001-000000000008'),
+  -- Work laptop bought on card, then reimbursed by employer into the same
+  -- (Electronics) category: exercises net vs. gross spend in analytics.
+  ('2026-12-02', 'Apple MacBook Pro',      -8000.00, 'amex',   'c0000000-0000-0000-0001-00000000000a'),
+  ('2026-12-04', 'Återbetalning laptop',    4000.00, 'nordea', 'c0000000-0000-0000-0001-00000000000a')
 ) AS v(d, descr, amount, source, cat)
 ON CONFLICT (household_id, dedup_hash) DO NOTHING;
 

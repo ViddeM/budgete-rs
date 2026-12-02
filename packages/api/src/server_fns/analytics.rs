@@ -10,9 +10,11 @@ use {
     crate::db_rows::{CategorySpendRow, OverTimeRow},
 };
 
-/// Total expense per category for the current household in the given date range,
-/// optionally scoped to a project (group). Returns absolute (positive) expense
-/// values, largest first.
+/// Expense and income totals per category for the current household in the given
+/// date range, optionally scoped to a project (group). A category may contain
+/// both (e.g. a purchase and a later reimbursement), so each is summed
+/// separately and returned as a positive value. Ordered by expense, largest
+/// first.
 #[server]
 pub async fn get_spending_by_category(
     date_from: NaiveDate,
@@ -31,7 +33,8 @@ pub async fn get_spending_by_category(
             c.parent_id,
             p.name  AS parent_name,
             p.color AS parent_color,
-            SUM(-t.amount) AS total
+            SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0::numeric END) AS expenses,
+            SUM(CASE WHEN t.amount > 0 THEN  t.amount ELSE 0::numeric END) AS income
         FROM transactions t
         JOIN categories c ON t.category_id = c.id
         LEFT JOIN categories p ON c.parent_id = p.id
@@ -39,14 +42,13 @@ pub async fn get_spending_by_category(
           AND t.date >= $2
           AND t.date <= $3
           AND t.is_pending = false
-          AND t.amount < 0
           AND c.ignored = false
           AND ($4::uuid IS NULL OR EXISTS (
                 SELECT 1 FROM transaction_groups tg
                 WHERE tg.transaction_id = t.id AND tg.group_id = $4
               ))
         GROUP BY c.id, c.name, c.color, c.parent_id, p.name, p.color
-        ORDER BY SUM(-t.amount) DESC
+        ORDER BY expenses DESC, income DESC
         "#,
     )
     .bind(household_id)
@@ -66,7 +68,8 @@ pub async fn get_spending_by_category(
             parent_id: r.parent_id,
             parent_name: r.parent_name,
             parent_color: r.parent_color,
-            total: r.total,
+            expenses: r.expenses,
+            income: r.income,
         })
         .collect())
 }

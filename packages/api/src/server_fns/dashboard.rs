@@ -79,14 +79,15 @@ pub async fn get_dashboard_stats() -> Result<DashboardStats, ServerFnError> {
             c.parent_id,
             p.name  AS parent_name,
             p.color AS parent_color,
-            ABS(SUM(t.amount)) AS total
+            ABS(SUM(t.amount)) AS expenses,
+            0::numeric         AS income
         FROM transactions t
         JOIN categories c ON c.id = t.category_id
         LEFT JOIN categories p ON c.parent_id = p.id
         WHERE t.household_id = $1 AND t.date >= $2 AND t.amount < 0 AND t.is_pending = false
           AND c.ignored = false
         GROUP BY c.id, c.name, c.color, c.parent_id, p.name, p.color
-        ORDER BY total DESC
+        ORDER BY expenses DESC
         "#,
     )
     .bind(household_id)
@@ -104,7 +105,8 @@ pub async fn get_dashboard_stats() -> Result<DashboardStats, ServerFnError> {
             parent_id: r.parent_id,
             parent_name: r.parent_name,
             parent_color: r.parent_color,
-            total: r.total,
+            expenses: r.expenses,
+            income: r.income,
         })
         .collect();
 

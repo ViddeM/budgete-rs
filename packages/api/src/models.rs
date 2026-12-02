@@ -127,7 +127,12 @@ pub struct CategorySpend {
     pub parent_name: Option<String>,
     /// Color of the parent category, when `parent_id` is set.
     pub parent_color: Option<String>,
-    pub total: Decimal,
+    /// Total expense in this category over the range, as a positive value.
+    /// A category can hold both expenses and income (e.g. a purchase and a
+    /// later reimbursement), so these are tracked separately rather than netted.
+    pub expenses: Decimal,
+    /// Total income in this category over the range, as a positive value.
+    pub income: Decimal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -186,12 +186,48 @@
 
 // ── By-category proportional bar chart ───────────────────────────────────
 
+// Shared column track for the header, each category row and each subcategory
+// row, so name / % / Spent / Received / Net all line up down the list.
+// Defined once here and reused via @include so the three never drift apart.
+$cat-grid-cols: minmax(0, 1fr) 52px 112px 112px 112px;
+$cat-grid-gap: 22px;
+
+@mixin cat-grid {
+  display: grid;
+  grid-template-columns: $cat-grid-cols;
+  gap: $cat-grid-gap;
+  align-items: center;
+}
+
 .cat-bars {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-width: 560px;
+  max-width: 640px;
   margin-bottom: 28px;
+
+  // Column header row — shares the grid track so headings sit above their
+  // columns exactly.
+  &__head {
+    @include cat-grid;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+
+    // The debit/credit/net header cells reuse the bar column colours;
+    // neutralise them here so the headings read as plain labels.
+    .cat-bar__debit,
+    .cat-bar__credit,
+    .cat-bar__net {
+      color: var(--text-dim);
+      font-weight: 700;
+      font-size: 0.72rem;
+    }
+  }
 }
 
 .cat-bar {
@@ -200,10 +236,7 @@
   gap: 4px;
 
   &__label-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
+    @include cat-grid;
 
     &--clickable {
       cursor: pointer;
@@ -216,22 +249,63 @@
     gap: 6px;
     font-size: 0.9rem;
     color: var(--text-primary);
-    flex: 1;
+    // Occupies the grid's 1fr column; shrink/truncate rather than push the
+    // figure columns out of alignment when the name is long.
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
+  // Figure columns. Widths come from the shared grid track; these only set
+  // type and alignment so every row's % / Spent / Received / Net line up.
   &__pct {
     font-size: 0.78rem;
     color: var(--text-dim);
-    min-width: 42px;
     text-align: right;
   }
 
-  &__total {
+  // Debit (expense) column.
+  &__debit {
     font-weight: 600;
     font-size: 0.9rem;
-    color: var(--text-secondary);
-    min-width: 80px;
+    color: #dc2626;
     text-align: right;
+    white-space: nowrap;
+
+    &--sm {
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+  }
+
+  // Credit (income) column — a category can hold both (e.g. a reimbursement
+  // booked to a spend category).
+  &__credit {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: #16a34a;
+    text-align: right;
+    white-space: nowrap;
+
+    &--sm {
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+  }
+
+  // Net column (income − expenses) — colour set inline by sign. This is the
+  // figure the bar is sized by.
+  &__net {
+    font-weight: 700;
+    font-size: 0.9rem;
+    text-align: right;
+    white-space: nowrap;
+
+    &--sm {
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
   }
 
   // Progress track container
@@ -282,11 +356,11 @@
     gap: 3px;
   }
 
+  // Subcategory rows share the same grid track. Because `&__subs` is indented
+  // and keeps the same fixed figure columns, the Spent/Received/Net columns
+  // still right-align with the parent row; only the name column is narrower.
   &__sub-label-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
+    @include cat-grid;
   }
 
   &__sub-name-group {
@@ -295,21 +369,15 @@
     gap: 5px;
     font-size: 0.82rem;
     color: var(--text-muted);
-    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   &__sub-pct {
     font-size: 0.72rem;
     color: var(--text-dim);
-    min-width: 38px;
-    text-align: right;
-  }
-
-  &__sub-total {
-    font-size: 0.82rem;
-    font-weight: 500;
-    color: var(--text-dim);
-    min-width: 72px;
     text-align: right;
   }
 }
@@ -321,6 +389,26 @@
   .cat-bars,
   .time-table {
     max-width: 100%;
+  }
+
+  // Tighten the shared column track and spacing so rows fit narrow screens.
+  .cat-bars__head,
+  .cat-bar__label-row,
+  .cat-bar__sub-label-row {
+    grid-template-columns: minmax(0, 1fr) 36px 74px 74px 74px;
+    gap: 10px;
+  }
+
+  .cat-bar {
+    &__debit,
+    &__credit,
+    &__net {
+      font-size: 0.8rem;
+
+      &--sm {
+        font-size: 0.74rem;
+      }
+    }
   }
 
   // Allow the table to scroll horizontally rather than clip amounts

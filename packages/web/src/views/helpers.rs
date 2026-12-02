@@ -8,18 +8,43 @@ use uuid::Uuid;
 // Category grouping
 // ---------------------------------------------------------------------------
 
-/// A top-level category with its subcategories and combined total.
+/// A top-level category with its subcategories and combined totals.
+/// `expenses` and `income` are kept separate (both positive) because a single
+/// category can hold both — e.g. a purchase and its later reimbursement.
 pub struct CategoryGroup {
     pub id: Uuid,
     pub name: String,
     pub color: String,
-    pub total: Decimal,
+    pub expenses: Decimal,
+    pub income: Decimal,
     pub subcategories: Vec<CategorySpend>,
 }
 
+impl CategoryGroup {
+    /// Net amount in app convention: income − expenses.
+    /// Positive = net gain (income outweighs spend), negative = net spend.
+    pub fn net(&self) -> Decimal {
+        self.income - self.expenses
+    }
+
+    /// Net spending (expenses − income) floored at zero. This is what the
+    /// category-breakdown bar is sized by: net-positive categories contribute
+    /// nothing, so they render no bar.
+    pub fn net_expense(&self) -> Decimal {
+        (self.expenses - self.income).max(Decimal::ZERO)
+    }
+}
+
+/// Net spending for a single `CategorySpend` row (expenses − income), floored
+/// at zero — the subcategory analogue of [`CategoryGroup::net_expense`].
+pub fn spend_net_expense(cat: &CategorySpend) -> Decimal {
+    (cat.expenses - cat.income).max(Decimal::ZERO)
+}
+
 /// Group a flat `CategorySpend` list by top-level category, summing
-/// subcategory totals under their parent. Returns groups sorted by total
-/// descending (largest spend first).
+/// subcategory expenses and income under their parent. Returns groups sorted by
+/// net spending descending (largest net spenders first), tie-broken by gross
+/// expense.
 pub fn build_groups(cats: &[CategorySpend]) -> Vec<CategoryGroup> {
     let mut map: HashMap<Uuid, CategoryGroup> = HashMap::new();
 
@@ -44,11 +69,13 @@ pub fn build_groups(cats: &[CategorySpend]) -> Vec<CategoryGroup> {
             id: gid,
             name: gname,
             color: gcolor,
-            total: Decimal::ZERO,
+            expenses: Decimal::ZERO,
+            income: Decimal::ZERO,
             subcategories: vec![],
         });
 
-        entry.total += cat.total;
+        entry.expenses += cat.expenses;
+        entry.income += cat.income;
 
         if cat.parent_id.is_some() {
             entry.subcategories.push(cat.clone());
@@ -56,7 +83,7 @@ pub fn build_groups(cats: &[CategorySpend]) -> Vec<CategoryGroup> {
     }
 
     let mut groups: Vec<CategoryGroup> = map.into_values().collect();
-    groups.sort_by_key(|g| Reverse(g.total));
+    groups.sort_by_key(|g| (Reverse(g.expenses - g.income), Reverse(g.expenses)));
     groups
 }
 
@@ -67,7 +94,17 @@ mod tests {
     use rust_decimal::Decimal;
     use uuid::Uuid;
 
-    fn cat(id: Uuid, name: &str, parent: Option<(Uuid, &str)>, total: &str) -> CategorySpend {
+    fn cat(id: Uuid, name: &str, parent: Option<(Uuid, &str)>, expenses: &str) -> CategorySpend {
+        cat_ei(id, name, parent, expenses, "0")
+    }
+
+    fn cat_ei(
+        id: Uuid,
+        name: &str,
+        parent: Option<(Uuid, &str)>,
+        expenses: &str,
+        income: &str,
+    ) -> CategorySpend {
         CategorySpend {
             category_id: id,
             category_name: name.to_string(),
@@ -75,7 +112,8 @@ mod tests {
             parent_id: parent.as_ref().map(|(pid, _)| *pid),
             parent_name: parent.as_ref().map(|(_, n)| n.to_string()),
             parent_color: parent.map(|_| "#112233".to_string()),
-            total: total.parse().unwrap(),
+            expenses: expenses.parse().unwrap(),
+            income: income.parse().unwrap(),
         }
     }
 
@@ -96,7 +134,7 @@ mod tests {
         assert_eq!(groups.len(), 2);
         // Sorted descending by total: Food (300) first.
         assert_eq!(groups[0].name, "Food");
-        assert_eq!(groups[0].total, Decimal::from(300));
+        assert_eq!(groups[0].expenses, Decimal::from(300));
         assert!(groups[0].subcategories.is_empty());
         assert_eq!(groups[1].name, "Transport");
     }
@@ -120,7 +158,7 @@ mod tests {
         let g = &groups[0];
         assert_eq!(g.id, food_id);
         assert_eq!(g.name, "Food");
-        assert_eq!(g.total, Decimal::from(350));
+        assert_eq!(g.expenses, Decimal::from(350));
         assert_eq!(g.subcategories.len(), 2);
     }
 
@@ -137,7 +175,7 @@ mod tests {
         ];
         let groups = build_groups(&input);
         assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].total, Decimal::from(250));
+        assert_eq!(groups[0].expenses, Decimal::from(250));
         // Only the subcategory is listed under subcategories (not the parent's own row).
         assert_eq!(groups[0].subcategories.len(), 1);
         assert_eq!(groups[0].subcategories[0].category_name, "Groceries");
@@ -154,10 +192,49 @@ mod tests {
             cat(c, "C", None, "250.00"),
         ];
         let groups = build_groups(&input);
-        let totals: Vec<Decimal> = groups.iter().map(|g| g.total).collect();
+        let totals: Vec<Decimal> = groups.iter().map(|g| g.expenses).collect();
         assert_eq!(
             totals,
             vec![Decimal::from(500), Decimal::from(250), Decimal::from(100)]
         );
+    }
+
+    #[test]
+    fn expenses_and_income_accumulate_separately_in_same_group() {
+        // A category with both a purchase and a reimbursement keeps them apart.
+        let electronics_id = Uuid::new_v4();
+        let input = vec![cat_ei(
+            electronics_id,
+            "Electronics",
+            None,
+            "8000.00",
+            "4000.00",
+        )];
+        let groups = build_groups(&input);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].expenses, Decimal::from(8000));
+        assert_eq!(groups[0].income, Decimal::from(4000));
+        // Net spend is halved; net (app convention) is a 4000 loss.
+        assert_eq!(groups[0].net_expense(), Decimal::from(4000));
+        assert_eq!(groups[0].net(), Decimal::from(-4000));
+    }
+
+    #[test]
+    fn net_positive_category_sorts_last_and_has_no_net_expense() {
+        let shopping = Uuid::new_v4();
+        let salary = Uuid::new_v4();
+        let input = vec![
+            // Net spend 4000 (8000 out, 4000 back).
+            cat_ei(shopping, "Shopping", None, "8000.00", "4000.00"),
+            // Net gain: pure income, no spend.
+            cat_ei(salary, "Salary", None, "0", "33000.00"),
+        ];
+        let groups = build_groups(&input);
+        // Net spenders rank ahead of net gainers.
+        assert_eq!(groups[0].name, "Shopping");
+        assert_eq!(groups[1].name, "Salary");
+        // A net-positive category contributes no bar.
+        assert_eq!(groups[1].net_expense(), Decimal::ZERO);
+        assert_eq!(groups[1].net(), Decimal::from(33000));
     }
 }
